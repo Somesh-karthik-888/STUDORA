@@ -197,3 +197,170 @@ def test_demo_seeder(db):
     assert today_wb.stress_level == 8
     assert today_wb.energy_level == 3
     assert today_wb.wellbeing_state == "STRAINED"
+
+def test_task_splitting_60min_with_35min_block():
+    """
+    Verify a 60-minute task with a recommended 35-minute focus block (BALANCED state).
+    Expected result: Exactly 35 + 25 minutes, NOT 35 + 35 minutes.
+    Sum of scheduled focus minutes must never exceed 60 minutes.
+    Breaks must not be counted as task study duration.
+    """
+    today = date.today()
+    task = Task(
+        id=101,
+        title="Theoretical Foundations Assignment",
+        task_type="assignment",
+        due_date=today + timedelta(days=3),
+        urgency=7,
+        difficulty=6,
+        grade_weight=7,
+        estimated_duration=60,
+        progress=0,
+        status="pending"
+    )
+
+    balanced_record = WellbeingRecord(sleep_hours=7.0, stress_level=4, energy_level=6)
+    # Available hours: 3.0h * 0.80 = 144 mins capacity (plenty of room for 60m work + breaks)
+    schedule, items = generate_smart_schedule(
+        tasks=[task],
+        wellbeing=balanced_record,
+        available_hours=3.0,
+        target_date=today
+    )
+
+    assert schedule.wellbeing_state == "BALANCED"
+    
+    # Filter focus study items vs break items
+    study_items = [it for it in items if not it.is_break and it.task_id == 101]
+    break_items = [it for it in items if it.is_break]
+
+    # Must be split into exactly 2 sessions: 35 minutes and 25 minutes
+    assert len(study_items) == 2, f"Expected 2 study sessions, got {len(study_items)}"
+    assert study_items[0].duration_minutes == 35, f"Expected first session 35m, got {study_items[0].duration_minutes}m"
+    assert study_items[1].duration_minutes == 25, f"Expected second session 25m, got {study_items[1].duration_minutes}m"
+
+    # Total scheduled focus minutes must equal exactly 60 minutes
+    total_task_minutes = sum(it.duration_minutes for it in study_items)
+    assert total_task_minutes == 60, f"Expected 60 total focus minutes, got {total_task_minutes}"
+    assert schedule.total_study_minutes == 60
+
+    # Verify breaks are placed between sessions and not counted in study minutes
+    assert len(break_items) == 1
+    assert break_items[0].duration_minutes == 10
+    assert schedule.total_break_minutes == 10
+
+def test_completed_tasks_are_excluded():
+    """Verify completed tasks (progress=100 or status='completed') are excluded from the schedule."""
+    today = date.today()
+    completed_task = Task(
+        id=201,
+        title="Finished Essay",
+        task_type="coursework",
+        due_date=today + timedelta(days=1),
+        urgency=9,
+        difficulty=8,
+        grade_weight=9,
+        estimated_duration=60,
+        progress=100,
+        status="completed"
+    )
+    pending_task = Task(
+        id=202,
+        title="Pending Analysis Lab",
+        task_type="assignment",
+        due_date=today + timedelta(days=2),
+        urgency=8,
+        difficulty=7,
+        grade_weight=8,
+        estimated_duration=35,
+        progress=0,
+        status="pending"
+    )
+
+    balanced_record = WellbeingRecord(sleep_hours=7.0, stress_level=4, energy_level=6)
+    schedule, items = generate_smart_schedule(
+        tasks=[completed_task, pending_task],
+        wellbeing=balanced_record,
+        available_hours=2.0,
+        target_date=today
+    )
+
+    scheduled_task_ids = [it.task_id for it in items if not it.is_break]
+    assert 201 not in scheduled_task_ids, "Completed task was scheduled!"
+    assert 202 in scheduled_task_ids, "Pending task was not scheduled!"
+
+def test_remaining_duration_updated_after_completed_sessions():
+    """Verify remaining duration is reduced after completed sessions and prevents duplicate over-scheduling."""
+    from app.database.models import StudySession
+
+    today = date.today()
+    task = Task(
+        id=301,
+        title="Comprehensive Term Project",
+        task_type="project",
+        due_date=today + timedelta(days=5),
+        urgency=6,
+        difficulty=7,
+        grade_weight=8,
+        estimated_duration=60,
+        progress=0,
+        status="in_progress"
+    )
+    # Simulate a 25-minute focus session already completed for this task
+    past_session = StudySession(
+        id=1,
+        user_id=1,
+        task_id=301,
+        duration_minutes=25,
+        session_type="focus"
+    )
+    task.sessions = [past_session]
+
+    balanced_record = WellbeingRecord(sleep_hours=7.0, stress_level=4, energy_level=6)
+    schedule, items = generate_smart_schedule(
+        tasks=[task],
+        wellbeing=balanced_record,
+        available_hours=3.0,
+        target_date=today
+    )
+
+    study_items = [it for it in items if not it.is_break and it.task_id == 301]
+    # Remaining duration was 60 - 25 = 35 minutes
+    # Under BALANCED (session_minutes=35), it should schedule exactly 1 session of 35 minutes!
+    assert len(study_items) == 1
+    assert study_items[0].duration_minutes == 35
+    assert schedule.total_study_minutes == 35
+
+def test_multi_task_scheduling_no_starvation_and_no_duplicates():
+    """Verify multiple pending tasks are all considered in priority order without starvation or duplication."""
+    today = date.today()
+    task_a = Task(id=401, title="Task A Urgent", task_type="assignment", due_date=today + timedelta(days=1), urgency=9, difficulty=6, grade_weight=8, estimated_duration=45, progress=0, status="pending")
+    task_b = Task(id=402, title="Task B Important", task_type="assignment", due_date=today + timedelta(days=2), urgency=7, difficulty=8, grade_weight=9, estimated_duration=35, progress=0, status="pending")
+    task_c = Task(id=403, title="Task C Foundation", task_type="coursework", due_date=today + timedelta(days=4), urgency=5, difficulty=5, grade_weight=6, estimated_duration=35, progress=0, status="pending")
+
+    balanced_record = WellbeingRecord(sleep_hours=7.0, stress_level=4, energy_level=6)
+    # 4.0h * 0.80 = 192 mins capacity
+    schedule, items = generate_smart_schedule(
+        tasks=[task_a, task_b, task_c],
+        wellbeing=balanced_record,
+        available_hours=4.0,
+        target_date=today
+    )
+
+    study_items = [it for it in items if not it.is_break]
+    scheduled_ids = {it.task_id for it in study_items}
+
+    # All three tasks must be scheduled (no starvation)
+    assert 401 in scheduled_ids
+    assert 402 in scheduled_ids
+    assert 403 in scheduled_ids
+
+    # Verify no task exceeds its estimated duration
+    duration_by_task = {}
+    for it in study_items:
+        duration_by_task[it.task_id] = duration_by_task.get(it.task_id, 0) + it.duration_minutes
+
+    assert duration_by_task[401] == 45, f"Expected 45m for Task A, got {duration_by_task[401]}"
+    assert duration_by_task[402] == 35, f"Expected 35m for Task B, got {duration_by_task[402]}"
+    assert duration_by_task[403] == 35, f"Expected 35m for Task C, got {duration_by_task[403]}"
+

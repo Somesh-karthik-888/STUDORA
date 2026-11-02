@@ -241,18 +241,33 @@ export const SchedulePage = () => {
                   </div>
 
                   <div className="space-y-1">
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <p className="text-xs font-extrabold">{item.title}</p>
                       {item.is_break ? (
                         <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-700">
                           Rest & Hydrate
                         </span>
                       ) : (
-                        item.subject_name && (
-                          <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-slate-100 text-slate-700">
-                            {item.subject_name}
-                          </span>
-                        )
+                        <>
+                          {item.subject_name && (
+                            <span 
+                              className="px-2 py-0.5 rounded text-[10px] font-semibold text-white shadow-xs"
+                              style={{ backgroundColor: item.subject_color || '#7C3AED' }}
+                            >
+                              {item.subject_name}
+                            </span>
+                          )}
+                          {item.priority !== undefined && item.priority !== null && (
+                            <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-purple-50 text-purple-700 border border-purple-200">
+                              Priority: {typeof item.priority === 'number' ? item.priority.toFixed(2) : item.priority}
+                            </span>
+                          )}
+                          {item.due_date && (
+                            <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
+                              Due: {item.due_date}
+                            </span>
+                          )}
+                        </>
                       )}
                     </div>
                     <p className="text-xs text-slate-500 font-medium">{item.reason}</p>

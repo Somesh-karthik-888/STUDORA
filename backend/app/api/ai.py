@@ -18,11 +18,17 @@ def _format_schedule_response(schedule: StudySchedule, items: list[ScheduleItem]
     item_responses = []
     for item in items:
         subj_name = item.task.subject.name if (item.task and item.task.subject) else None
+        subj_color = item.task.subject.color if (item.task and item.task.subject) else None
+        priority = item.task.calculated_priority if item.task else None
+        due_date = str(item.task.due_date) if (item.task and item.task.due_date) else None
         item_responses.append({
             "id": item.id,
             "task_id": item.task_id,
             "title": item.title,
             "subject_name": subj_name,
+            "subject_color": subj_color,
+            "priority": priority,
+            "due_date": due_date,
             "start_time": item.start_time,
             "end_time": item.end_time,
             "duration_minutes": item.duration_minutes,

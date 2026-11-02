@@ -162,6 +162,9 @@ class ScheduleItemResponse(BaseModel):
     task_id: Optional[int] = None
     title: str
     subject_name: Optional[str] = None
+    subject_color: Optional[str] = None
+    priority: Optional[float] = None
+    due_date: Optional[str] = None
     start_time: str
     end_time: str
     duration_minutes: int

@@ -96,6 +96,36 @@ def evaluate_wellbeing(wellbeing: Optional[WellbeingRecord]) -> Tuple[str, float
 
     return state, factor, rationale
 
+def get_task_remaining_duration(task: Task) -> int:
+    """
+    Computes remaining focus minutes needed for a task.
+    Accounts for task.estimated_duration, completed focus study sessions,
+    and self-reported progress percentage.
+    """
+    if (getattr(task, 'progress', 0) or 0) >= 100 or (getattr(task, 'status', '') or '').lower() == "completed":
+        return 0
+
+    total_est = getattr(task, 'estimated_duration', None)
+    if total_est is None or total_est <= 0:
+        total_est = 60
+
+    # Deduct duration of completed focus sessions
+    completed_session_mins = 0
+    sessions = getattr(task, 'sessions', None)
+    if sessions:
+        completed_session_mins = sum(
+            getattr(s, 'duration_minutes', 0) or 0
+            for s in sessions
+            if getattr(s, 'session_type', 'focus') == 'focus'
+        )
+
+    # Deduct progress percentage if greater
+    prog = getattr(task, 'progress', 0) or 0
+    progress_mins = int(round(total_est * (prog / 100.0)))
+    completed_mins = max(completed_session_mins, progress_mins)
+
+    return max(0, total_est - completed_mins)
+
 def generate_smart_schedule(
     tasks: List[Task],
     wellbeing: Optional[WellbeingRecord],
@@ -107,6 +137,14 @@ def generate_smart_schedule(
     Core AI Scheduling Engine.
     Respects student time capacity, avoids overlaps, adds restorative breaks,
     and applies adaptive pacing according to the student's wellbeing state.
+    
+    Guarantees:
+    - Multiple sessions for one task allowed when splitting is necessary.
+    - Sum of scheduled focus minutes never exceeds task's remaining estimated duration.
+    - Completed tasks are excluded.
+    - Breaks are not counted toward task duration or study capacity.
+    - Remaining duration accounts for completed focus sessions and progress.
+    - No task is accidentally duplicated beyond its remaining duration.
     """
     state, factor, rationale = evaluate_wellbeing(wellbeing)
 
@@ -124,23 +162,36 @@ def generate_smart_schedule(
         session_minutes = 25
         break_minutes = 15
 
-    # Filter unfinished tasks
-    pending_tasks = [t for t in tasks if (t.progress or 0) < 100 and t.status != "completed"]
+    # Filter unfinished tasks: completed tasks are strictly excluded
+    pending_tasks = [
+        t for t in tasks 
+        if (getattr(t, 'progress', 0) or 0) < 100 and (getattr(t, 'status', '') or '').lower() != "completed"
+    ]
 
-    # Calculate priorities for each task
+    # Calculate priorities for each pending task
     for t in pending_tasks:
         t.calculated_priority = calculate_task_priority(t, target_date)
 
+    # Calculate remaining duration for each pending task
+    task_remaining: dict = {}
+    for t in pending_tasks:
+        rem = get_task_remaining_duration(t)
+        if rem > 0:
+            task_remaining[t] = rem
+
+    # Only tasks that actually require remaining study time are eligible
+    eligible_tasks = [t for t in pending_tasks if task_remaining.get(t, 0) > 0]
+
     # Sort tasks according to state strategy:
     if state == "STRAINED":
-        # Under strain, sort by urgency first to avoid overdue crisis, defer high difficulty non-urgent tasks
-        pending_tasks.sort(key=lambda x: (x.urgency, x.calculated_priority), reverse=True)
+        # Under strain, sort by urgency first to avoid overdue crisis, then priority
+        eligible_tasks.sort(key=lambda x: (getattr(x, 'urgency', 5) or 5, x.calculated_priority), reverse=True)
     elif state == "ENERGISED":
         # When energised, tackle highest difficulty and highest priority tasks first
-        pending_tasks.sort(key=lambda x: (x.difficulty, x.calculated_priority), reverse=True)
+        eligible_tasks.sort(key=lambda x: (getattr(x, 'difficulty', 5) or 5, x.calculated_priority), reverse=True)
     else:
-        # Balanced sort
-        pending_tasks.sort(key=lambda x: x.calculated_priority, reverse=True)
+        # Balanced sort: priority first
+        eligible_tasks.sort(key=lambda x: x.calculated_priority, reverse=True)
 
     # Generate non-overlapping time blocks
     schedule_items: List[ScheduleItem] = []
@@ -153,10 +204,10 @@ def generate_smart_schedule(
 
     scheduled_study_minutes = 0
     total_break_minutes = 0
-    task_index = 0
+    min_session_minutes = 5  # Minimum focus block size (allows scheduling final wrap-up chunks)
 
-    if not pending_tasks:
-        # No pending tasks: create a light revision & planning block
+    if not eligible_tasks:
+        # No pending tasks with remaining work: create a light revision & planning block
         end_time = current_time + timedelta(minutes=30)
         item = ScheduleItem(
             title="Academic Review & Planning",
@@ -169,57 +220,87 @@ def generate_smart_schedule(
         schedule_items.append(item)
         scheduled_study_minutes = 30
     else:
-        while scheduled_study_minutes + session_minutes <= capacity_minutes and task_index < len(pending_tasks) * 2:
-            current_task = pending_tasks[task_index % len(pending_tasks)]
-            
-            # Format reason
-            subj_name = current_task.subject.name if current_task.subject else "General"
-            task_type_str = (current_task.task_type or "study").capitalize()
-            reason = (
-                f"{subj_name}: {task_type_str} (Priority: {current_task.calculated_priority:.2f}, "
-                f"Diff: {current_task.difficulty or 5}/10, Due: {current_task.due_date})"
-            )
-            if state == "STRAINED":
-                reason += " - Paced short session to manage fatigue."
-            elif state == "ENERGISED":
-                reason += " - Optimal deep focus session."
+        # Round-robin allocation loop across eligible tasks
+        # Allows splitting large tasks across sessions while ensuring:
+        # 1. No task is scheduled beyond its remaining duration.
+        # 2. Other pending tasks are not starved.
+        # 3. Daily capacity is strictly respected.
+        while scheduled_study_minutes + min_session_minutes <= capacity_minutes:
+            allocated_in_round = False
 
-            # Add study session item
-            end_time = current_time + timedelta(minutes=session_minutes)
-            study_item = ScheduleItem(
-                task_id=current_task.id,
-                title=f"{current_task.title} ({session_minutes}m)",
-                start_time=current_time.strftime("%H:%M"),
-                end_time=end_time.strftime("%H:%M"),
-                duration_minutes=session_minutes,
-                is_break=False,
-                reason=reason
-            )
-            schedule_items.append(study_item)
-            scheduled_study_minutes += session_minutes
-            current_time = end_time
+            for current_task in eligible_tasks:
+                task_rem = task_remaining.get(current_task, 0)
+                if task_rem <= 0:
+                    continue
 
-            # Add restorative break if more study capacity remains
-            if scheduled_study_minutes + session_minutes <= capacity_minutes:
-                break_end = current_time + timedelta(minutes=break_minutes)
-                break_reason = (
-                    "Hydration, stretching & cognitive recovery" if state != "STRAINED" 
-                    else "Restorative breathing & mental destressing break"
+                remaining_capacity = capacity_minutes - scheduled_study_minutes
+                if remaining_capacity < min_session_minutes:
+                    break
+
+                # Allocate focus time: at most session_minutes, at most task's remaining duration,
+                # and at most remaining daily capacity
+                block_duration = min(session_minutes, task_rem, remaining_capacity)
+                if block_duration < min_session_minutes:
+                    continue
+
+                # Format reason with full details
+                subj_name = current_task.subject.name if (getattr(current_task, 'subject', None) and hasattr(current_task.subject, 'name')) else "General"
+                task_type_str = (getattr(current_task, 'task_type', '') or "study").capitalize()
+                due_str = str(current_task.due_date) if getattr(current_task, 'due_date', None) else "No deadline"
+                priority_val = getattr(current_task, 'calculated_priority', 0.5)
+
+                reason = (
+                    f"{subj_name}: {task_type_str} (Priority: {priority_val:.2f}, "
+                    f"Diff: {current_task.difficulty or 5}/10, Due: {due_str})"
                 )
-                break_item = ScheduleItem(
-                    task_id=None,
-                    title="Healthy Wellbeing Break",
+                if state == "STRAINED":
+                    reason += " - Paced short session to manage fatigue."
+                elif state == "ENERGISED":
+                    reason += " - Optimal deep focus session."
+
+                end_time = current_time + timedelta(minutes=block_duration)
+                study_item = ScheduleItem(
+                    task_id=current_task.id,
+                    title=f"{current_task.title} ({block_duration}m)",
                     start_time=current_time.strftime("%H:%M"),
-                    end_time=break_end.strftime("%H:%M"),
-                    duration_minutes=break_minutes,
-                    is_break=True,
-                    reason=break_reason
+                    end_time=end_time.strftime("%H:%M"),
+                    duration_minutes=block_duration,
+                    is_break=False,
+                    reason=reason
                 )
-                schedule_items.append(break_item)
-                total_break_minutes += break_minutes
-                current_time = break_end
+                schedule_items.append(study_item)
+                scheduled_study_minutes += block_duration
+                current_time = end_time
 
-            task_index += 1
+                # Update remaining duration for this task
+                task_remaining[current_task] = task_rem - block_duration
+                allocated_in_round = True
+
+                # Add restorative break if more work remains and capacity allows another block
+                more_work_needed = any(task_remaining.get(t, 0) > 0 for t in eligible_tasks)
+                has_capacity_left = (capacity_minutes - scheduled_study_minutes) >= min_session_minutes
+
+                if more_work_needed and has_capacity_left:
+                    break_end = current_time + timedelta(minutes=break_minutes)
+                    break_reason = (
+                        "Hydration, stretching & cognitive recovery" if state != "STRAINED" 
+                        else "Restorative breathing & mental destressing break"
+                    )
+                    break_item = ScheduleItem(
+                        task_id=None,
+                        title="Healthy Wellbeing Break",
+                        start_time=current_time.strftime("%H:%M"),
+                        end_time=break_end.strftime("%H:%M"),
+                        duration_minutes=break_minutes,
+                        is_break=True,
+                        reason=break_reason
+                    )
+                    schedule_items.append(break_item)
+                    total_break_minutes += break_minutes
+                    current_time = break_end
+
+            if not allocated_in_round:
+                break
 
     # Create parent StudySchedule
     schedule = StudySchedule(
