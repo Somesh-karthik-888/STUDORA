@@ -364,3 +364,92 @@ def test_multi_task_scheduling_no_starvation_and_no_duplicates():
     assert duration_by_task[402] == 35, f"Expected 35m for Task B, got {duration_by_task[402]}"
     assert duration_by_task[403] == 35, f"Expected 35m for Task C, got {duration_by_task[403]}"
 
+def test_subject_duplicate_prevention(db):
+    """Verify duplicate subject creation with same name or code is rejected."""
+    from fastapi import HTTPException
+    from app.schemas.schemas import SubjectCreate
+    from app.api.subjects import create_subject
+
+    user = User(email="subtester@studora.edu", hashed_password="pw", full_name="Subject Tester")
+    db.add(user)
+    db.commit()
+
+    sub1_in = SubjectCreate(name="Algorithms & Complexity", code="CS615", credit_hours=4, instructor="Dr. Knuth")
+    sub1 = create_subject(sub1_in, db, user)
+    assert sub1["id"] is not None
+    assert sub1["name"] == "Algorithms & Complexity"
+
+    # Attempting to create duplicate with identical name should raise 400
+    with pytest.raises(HTTPException) as exc_info:
+        create_subject(sub1_in, db, user)
+    assert exc_info.value.status_code == 400
+    assert "already exists" in exc_info.value.detail
+
+    # Attempting to create duplicate with same course code should raise 400
+    sub2_in = SubjectCreate(name="Advanced Algorithms", code="CS615", credit_hours=3)
+    with pytest.raises(HTTPException) as exc_info2:
+        create_subject(sub2_in, db, user)
+    assert exc_info2.value.status_code == 400
+    assert "already exists" in exc_info2.value.detail
+
+def test_syllabus_management_and_progress_tracking(db):
+    """Verify adding units, adding topics, toggling completion, and tracking progress."""
+    from app.schemas.schemas import SubjectCreate, SyllabusUnitCreate, SyllabusTopicCreate
+    from app.api.subjects import (
+        create_subject, get_subject_detail, create_syllabus_unit,
+        create_syllabus_topic, toggle_syllabus_topic, delete_syllabus_topic
+    )
+
+    user = User(email="syllabustester@studora.edu", hashed_password="pw", full_name="Syllabus Tester")
+    db.add(user)
+    db.commit()
+
+    sub = create_subject(SubjectCreate(name="Compiler Design", code="CS618"), db, user)
+    subject_id = sub["id"]
+
+    # 1. Add Syllabus Unit 1
+    unit1_in = SyllabusUnitCreate(unit_number=1, title="Lexical Analysis", description="Finite automata & scanner generation")
+    unit1 = create_syllabus_unit(subject_id, unit1_in, db, user)
+    assert unit1["id"] is not None
+    assert unit1["title"] == "Lexical Analysis"
+    assert unit1["unit_number"] == 1
+
+    # 2. Add Topics under Unit 1
+    t1 = create_syllabus_topic(subject_id, unit1["id"], SyllabusTopicCreate(title="Regular Expressions to NFA", estimated_hours=2.0), db, user)
+    t2 = create_syllabus_topic(subject_id, unit1["id"], SyllabusTopicCreate(title="DFA Minimization Algorithm", estimated_hours=2.5), db, user)
+    assert t1.id is not None
+    assert t2.id is not None
+
+    # Check initial progress: 0 / 2 topics = 0%
+    detail1 = get_subject_detail(subject_id, db, user)
+    assert detail1["total_units"] == 1
+    assert detail1["total_topics"] == 2
+    assert detail1["completed_topics"] == 0
+    assert detail1["remaining_topics"] == 2
+    assert detail1["syllabus_progress_percentage"] == 0.0
+
+    # 3. Toggle Topic 1 completion
+    toggled = toggle_syllabus_topic(subject_id, unit1["id"], t1.id, db, user)
+    assert toggled.is_completed is True
+
+    # Check updated progress: 1 / 2 topics = 50%
+    detail2 = get_subject_detail(subject_id, db, user)
+    assert detail2["completed_topics"] == 1
+    assert detail2["remaining_topics"] == 1
+    assert detail2["syllabus_progress_percentage"] == 50.0
+
+    # 4. Toggle Topic 2 completion -> 100%
+    toggle_syllabus_topic(subject_id, unit1["id"], t2.id, db, user)
+    detail3 = get_subject_detail(subject_id, db, user)
+    assert detail3["completed_topics"] == 2
+    assert detail3["remaining_topics"] == 0
+    assert detail3["syllabus_progress_percentage"] == 100.0
+
+    # 5. Delete Topic 2 -> remaining 1 topic, 1 completed = 100%
+    delete_syllabus_topic(subject_id, unit1["id"], t2.id, db, user)
+    detail4 = get_subject_detail(subject_id, db, user)
+    assert detail4["total_topics"] == 1
+    assert detail4["completed_topics"] == 1
+    assert detail4["syllabus_progress_percentage"] == 100.0
+
+

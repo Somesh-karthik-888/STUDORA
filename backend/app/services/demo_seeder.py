@@ -3,9 +3,241 @@ from sqlalchemy.orm import Session
 from app.core.security import hash_password
 from app.database.models import (
     User, StudentProfile, Subject, Task, WellbeingRecord, 
-    UserGameProfile, StudySession, TaskFeedback, XPTransaction
+    UserGameProfile, StudySession, TaskFeedback, XPTransaction,
+    SyllabusUnit, SyllabusTopic
 )
 from app.services.gamification_service import init_global_gamification_definitions
+
+DEMO_SYLLABUS_MAP = {
+    "Machine Learning": [
+        {
+            "unit_number": 1,
+            "title": "Supervised Learning Foundations & Regression",
+            "description": "Mathematical formulation of parametric prediction models, cost surfaces, and gradient optimization.",
+            "topics": [
+                {"title": "Supervised vs Unsupervised Paradigms", "hours": 1.5, "completed": True},
+                {"title": "Cost Functions & Mean Squared Error Derivation", "hours": 2.0, "completed": True},
+                {"title": "Batch Gradient Descent & Learning Rates", "hours": 2.5, "completed": True},
+                {"title": "Multi-variable Feature Scaling & Normalization", "hours": 1.5, "completed": False},
+            ]
+        },
+        {
+            "unit_number": 2,
+            "title": "Classification, Logistic Models & Regularization",
+            "description": "Binary and multiclass decision boundaries with variance reduction.",
+            "topics": [
+                {"title": "Logistic Regression & Sigmoid Activation", "hours": 2.0, "completed": True},
+                {"title": "Cross-Entropy Loss Surface Analysis", "hours": 2.0, "completed": False},
+                {"title": "L1 Lasso vs L2 Ridge Regularization Penalties", "hours": 1.5, "completed": False},
+            ]
+        },
+        {
+            "unit_number": 3,
+            "title": "Tree Models & Ensemble Architectures",
+            "description": "Non-linear partitioning, bagging, and iterative boosting mechanics.",
+            "topics": [
+                {"title": "Information Gain, Entropy, and Gini Impurity", "hours": 2.0, "completed": False},
+                {"title": "Random Forests & Bootstrap Aggregation", "hours": 2.5, "completed": False},
+                {"title": "Gradient Boosted Trees & XGBoost Implementation", "hours": 3.0, "completed": False},
+            ]
+        },
+        {
+            "unit_number": 4,
+            "title": "Neural Networks & Deep Learning Core",
+            "description": "Multi-layer perceptron topology, matrix calculus backpropagation, and activations.",
+            "topics": [
+                {"title": "Perceptron Computation & Forward Propagation", "hours": 2.0, "completed": False},
+                {"title": "Vectorized Backpropagation Calculus Proofs", "hours": 3.0, "completed": False},
+                {"title": "Non-linear Activations: ReLU, LeakyReLU, and Softmax", "hours": 1.5, "completed": False},
+            ]
+        }
+    ],
+    "Database Management Systems": [
+        {
+            "unit_number": 1,
+            "title": "Relational Data Modeling & Advanced SQL",
+            "description": "Mathematical relational algebra, relational calculus, and query optimization.",
+            "topics": [
+                {"title": "Relational Algebra Operators & Equivalence Rules", "hours": 2.0, "completed": True},
+                {"title": "Complex Multi-Table Joins & Correlated Subqueries", "hours": 2.5, "completed": True},
+                {"title": "SQL Views, Stored Procedures, and Integrity Constraints", "hours": 1.5, "completed": True},
+            ]
+        },
+        {
+            "unit_number": 2,
+            "title": "Schema Decomposition & Formal Normalization",
+            "description": "Functional dependencies, lossless joins, and dependency preservation.",
+            "topics": [
+                {"title": "Functional Dependencies & Armstrong's Axioms", "hours": 2.0, "completed": True},
+                {"title": "Third Normal Form (3NF) Synthesis Algorithm", "hours": 2.5, "completed": False},
+                {"title": "Boyce-Codd Normal Form (BCNF) Decomposition Proofs", "hours": 2.5, "completed": False},
+            ]
+        },
+        {
+            "unit_number": 3,
+            "title": "Transaction Processing & Concurrency Control",
+            "description": "ACID guarantees, conflict serializability, and deadlock handling.",
+            "topics": [
+                {"title": "ACID Properties & Transaction State Machine", "hours": 1.5, "completed": False},
+                {"title": "Conflict & View Serializability Precedence Graphs", "hours": 2.0, "completed": False},
+                {"title": "Two-Phase Locking (Strict 2PL) Protocol", "hours": 2.0, "completed": False},
+            ]
+        },
+        {
+            "unit_number": 4,
+            "title": "Storage Structures & Indexing Techniques",
+            "description": "B+ Tree balanced indices, hash indices, and buffer management.",
+            "topics": [
+                {"title": "B+ Tree Index Insertion & Node Splitting Mechanics", "hours": 2.5, "completed": False},
+                {"title": "Clustered vs Non-Clustered File Organization", "hours": 1.5, "completed": False},
+            ]
+        }
+    ],
+    "Artificial Intelligence Ethics": [
+        {
+            "unit_number": 1,
+            "title": "Algorithmic Fairness & Bias Mitigation",
+            "description": "Statistical fairness metrics, representation parity, and disparate impact.",
+            "topics": [
+                {"title": "Demographic Parity vs Equalized Odds Mathematical Definitions", "hours": 2.0, "completed": True},
+                {"title": "Historical, Sampling, and Measurement Bias in Datasets", "hours": 2.0, "completed": True},
+                {"title": "Pre-processing and In-processing Debiasing Algorithms", "hours": 2.5, "completed": False},
+            ]
+        },
+        {
+            "unit_number": 2,
+            "title": "Model Interpretability & Explainable AI (XAI)",
+            "description": "Local and global post-hoc explanations for black-box neural networks.",
+            "topics": [
+                {"title": "LIME (Local Interpretable Model-agnostic Explanations)", "hours": 2.0, "completed": False},
+                {"title": "Shapley Additive Explanations (SHAP) Game Theoretic Proofs", "hours": 2.5, "completed": False},
+            ]
+        },
+        {
+            "unit_number": 3,
+            "title": "AI Governance, Auditing & Policy Frameworks",
+            "description": "Regulatory frameworks, risk classification, and audit logging.",
+            "topics": [
+                {"title": "EU AI Act High-Risk Category Compliance Criteria", "hours": 2.0, "completed": False},
+                {"title": "Model Cards & Continuous System Auditing Protocols", "hours": 1.5, "completed": False},
+            ]
+        }
+    ],
+    "Computer Networks": [
+        {
+            "unit_number": 1,
+            "title": "Transport Layer Protocols & Reliability",
+            "description": "Sliding window flow control, TCP congestion avoidance, and UDP.",
+            "topics": [
+                {"title": "TCP 3-Way Handshake & Connection Teardown", "hours": 2.0, "completed": True},
+                {"title": "Congestion Control: Slow Start, AIMD, and Fast Recovery", "hours": 2.5, "completed": False},
+                {"title": "Multi-threaded Socket Programming in Python", "hours": 2.0, "completed": False},
+            ]
+        },
+        {
+            "unit_number": 2,
+            "title": "Network Layer Routing & Addressing",
+            "description": "CIDR subnetting, distance vector, and link state routing protocols.",
+            "topics": [
+                {"title": "IPv4 Subnetting, VLSM & Supernetting", "hours": 2.0, "completed": False},
+                {"title": "Dijkstra's Link-State vs Bellman-Ford Distance-Vector", "hours": 2.5, "completed": False},
+            ]
+        }
+    ],
+    "Java Programming": [
+        {
+            "unit_number": 1,
+            "title": "Object-Oriented Design & JVM Architecture",
+            "description": "Polymorphism, memory management, garbage collection, and generics.",
+            "topics": [
+                {"title": "Memory Layout: Heap, Stack, Metaspace & GC Generations", "hours": 2.5, "completed": True},
+                {"title": "Generics, Wildcards, and Type Erasure", "hours": 2.0, "completed": True},
+            ]
+        },
+        {
+            "unit_number": 2,
+            "title": "Enterprise Spring Boot Microservices",
+            "description": "Dependency injection, Spring Data JPA, and RESTful security.",
+            "topics": [
+                {"title": "Spring Inversion of Control (IoC) & Bean Lifecycle", "hours": 2.0, "completed": False},
+                {"title": "Spring Data JPA Repository Queries & Entity Mapping", "hours": 2.5, "completed": False},
+                {"title": "JWT Authentication Filter & Stateless Security Chains", "hours": 2.5, "completed": False},
+            ]
+        }
+    ],
+    "Operating Systems": [
+        {
+            "unit_number": 1,
+            "title": "Process Synchronization & Concurrency",
+            "description": "Critical section problem, semaphores, mutexes, and deadlocks.",
+            "topics": [
+                {"title": "Peterson's Algorithm & Hardware Atomic Primitives (TAS/CAS)", "hours": 2.0, "completed": True},
+                {"title": "Classical Synchronization: Producer-Consumer & Readers-Writers", "hours": 2.5, "completed": True},
+                {"title": "Banker's Safety & Resource Request Algorithms for Deadlock", "hours": 2.5, "completed": False},
+            ]
+        },
+        {
+            "unit_number": 2,
+            "title": "Virtual Memory & Page Replacement",
+            "description": "Paging architectures, TLB translation, and working set models.",
+            "topics": [
+                {"title": "Multi-Level Paging & Inverted Page Tables", "hours": 2.0, "completed": False},
+                {"title": "Page Replacement: LRU, Clock, and Optimal Belady Algorithms", "hours": 2.0, "completed": False},
+            ]
+        }
+    ]
+}
+
+def _ensure_demo_syllabus(db: Session, user_id: int):
+    """Ensures enrolled demo subjects have rich syllabus units and topics."""
+    subjects = db.query(Subject).filter(Subject.user_id == user_id).all()
+    for s in subjects:
+        if s.syllabus_units and len(s.syllabus_units) > 0:
+            continue
+        units_spec = DEMO_SYLLABUS_MAP.get(s.name)
+        if not units_spec:
+            # Generate default units
+            units_spec = [
+                {
+                    "unit_number": 1,
+                    "title": f"{s.name} Core Fundamentals",
+                    "description": f"Essential theoretical foundations and concepts for {s.name}.",
+                    "topics": [
+                        {"title": f"Introduction & Architecture of {s.name}", "hours": 2.0, "completed": True},
+                        {"title": f"Fundamental Models and Formulations", "hours": 2.5, "completed": False},
+                    ]
+                },
+                {
+                    "unit_number": 2,
+                    "title": f"Advanced {s.name} Practical Applications",
+                    "description": f"Applied implementations and case studies in {s.name}.",
+                    "topics": [
+                        {"title": f"Methodological Problem Solving", "hours": 2.0, "completed": False},
+                        {"title": f"Capstone Project Formulation", "hours": 3.0, "completed": False},
+                    ]
+                }
+            ]
+
+        for u_data in units_spec:
+            unit = SyllabusUnit(
+                subject_id=s.id,
+                unit_number=u_data["unit_number"],
+                title=u_data["title"],
+                description=u_data["description"]
+            )
+            db.add(unit)
+            db.flush()
+            for idx, t_data in enumerate(u_data["topics"]):
+                topic = SyllabusTopic(
+                    unit_id=unit.id,
+                    title=t_data["title"],
+                    estimated_hours=t_data["hours"],
+                    is_completed=t_data["completed"],
+                    completed_at=datetime.utcnow() if t_data["completed"] else None,
+                    order_index=idx + 1
+                )
+                db.add(topic)
+    db.commit()
 
 def seed_demo_data(db: Session, force_reset: bool = False) -> User:
     """
@@ -18,6 +250,7 @@ def seed_demo_data(db: Session, force_reset: bool = False) -> User:
     existing_user = db.query(User).filter(User.email == "rahul@studora.edu").first()
     if existing_user:
         if not force_reset:
+            _ensure_demo_syllabus(db, existing_user.id)
             return existing_user
         # Clean up existing records for fresh demo reset
         db.delete(existing_user)
@@ -218,6 +451,9 @@ def seed_demo_data(db: Session, force_reset: bool = False) -> User:
     # XP transaction record
     db.add(XPTransaction(user_id=rahul.id, amount=40, source="focus_session", description="Focus Sprint - DBMS"))
     db.add(XPTransaction(user_id=rahul.id, amount=25, source="wellbeing_checkin", description="Morning Wellbeing Check-in"))
+
+    # Seed syllabus units & topics
+    _ensure_demo_syllabus(db, rahul.id)
 
     db.commit()
     return rahul

@@ -11,6 +11,7 @@ import { RegisterPage } from './pages/RegisterPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { AcademicPlannerPage } from './pages/AcademicPlannerPage';
 import { SubjectsPage } from './pages/SubjectsPage';
+import { SubjectDetailPage } from './pages/SubjectDetailPage';
 import { WellbeingPage } from './pages/WellbeingPage';
 import { SchedulePage } from './pages/SchedulePage';
 import { StudyQuestPage } from './pages/StudyQuestPage';
@@ -76,6 +77,14 @@ export default function App() {
               element={
                 <ProtectedRoute>
                   <SubjectsPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/subjects/:subjectId"
+              element={
+                <ProtectedRoute>
+                  <SubjectDetailPage />
                 </ProtectedRoute>
               }
             />

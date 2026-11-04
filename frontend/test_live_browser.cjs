@@ -78,38 +78,56 @@ async function runLiveBrowserVerification() {
     console.log('[PASS] Dashboard loaded with Aura Companion Avatar and capacity metrics.\n');
 
     // ----------------------------------------------------
-    // TEST 3: Subject Creation
+    // TEST 3: Subject Creation & Subject Details Navigation
     // ----------------------------------------------------
-    console.log('[TEST 3] Testing Subject Creation...');
+    console.log('[TEST 3] Testing Subject Cards & Subject Details Navigation...');
     await page.goto(`${BASE_URL}/subjects`, { waitUntil: 'networkidle2' });
     await sleep(800);
 
-    // Click "Add Subject" button
-    const addSubjBtn = await page.waitForSelector('button::-p-text("Add Subject")');
-    await addSubjBtn.click();
-    await sleep(500);
-
-    // Fill form
-    const subjNameInput = await page.waitForSelector('input[placeholder="e.g. Distributed Systems"]');
-    await subjNameInput.type('Artificial Intelligence Ethics');
-
-    const subjCodeInput = await page.waitForSelector('input[placeholder="e.g. CS605"]');
-    await subjCodeInput.type('CS610');
-
-    const instructorInput = await page.waitForSelector('input[placeholder="e.g. Prof. Aris Thorne"]');
-    await instructorInput.type('Dr. Elena Rostova');
-
-    // Submit
-    const createSubjBtn = await page.waitForSelector('button::-p-text("Create Subject")');
-    await createSubjBtn.click();
-    await sleep(1500);
-
-    // Verify subject card is present in DOM
-    const hasNewSubject = await page.evaluate(() =>
+    const alreadyExists = await page.evaluate(() =>
       document.body.innerText.includes('Artificial Intelligence Ethics')
     );
-    if (!hasNewSubject) throw new Error('New subject not found on subjects page after creation');
-    console.log('[PASS] Subject "Artificial Intelligence Ethics" (CS610) created and rendered.\n');
+
+    if (!alreadyExists) {
+      // Click "Add Subject" button
+      const addSubjBtn = await page.waitForSelector('button::-p-text("Add Subject")');
+      await addSubjBtn.click();
+      await sleep(500);
+
+      // Fill form
+      const subjNameInput = await page.waitForSelector('input[placeholder="e.g. Distributed Systems"]');
+      await subjNameInput.type('Artificial Intelligence Ethics');
+
+      const subjCodeInput = await page.waitForSelector('input[placeholder="e.g. CS605"]');
+      await subjCodeInput.type('CS610');
+
+      const instructorInput = await page.waitForSelector('input[placeholder="e.g. Prof. Aris Thorne"]');
+      await instructorInput.type('Dr. Elena Rostova');
+
+      // Submit
+      const createSubjBtn = await page.waitForSelector('button::-p-text("Create Subject")');
+      await createSubjBtn.click();
+      await sleep(1500);
+    }
+
+    // Verify subject card is present in DOM
+    const hasSubject = await page.evaluate(() =>
+      document.body.innerText.includes('Artificial Intelligence Ethics')
+    );
+    if (!hasSubject) throw new Error('Subject not found on subjects page');
+
+    // Test Clicking Subject Card to Navigate to Details Page
+    const cardEl = await page.waitForSelector('h3::-p-text("Artificial Intelligence Ethics")');
+    await cardEl.click();
+    await sleep(1500);
+
+    // Verify Subject Details & Syllabus Page Loaded
+    const isDetailsPage = await page.evaluate(() =>
+      document.body.innerText.includes('Curriculum Syllabus & Unit Tracking') &&
+      document.body.innerText.includes('Syllabus Mastery')
+    );
+    if (!isDetailsPage) throw new Error('Subject Details & Syllabus page not rendered upon card click');
+    console.log('[PASS] Subject card clicked, navigated to Subject Details, syllabus units rendered.\n');
 
     // ----------------------------------------------------
     // TEST 4: Assignment Creation in Academic Planner

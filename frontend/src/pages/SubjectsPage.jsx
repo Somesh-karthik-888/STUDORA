@@ -1,9 +1,11 @@
 import React, { useState, useEffect } from 'react';
-import { BookOpen, Plus, Edit2, Trash2, Layers, Award, User, X } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { BookOpen, Plus, Edit2, Trash2, Layers, Award, User, X, ArrowRight, CheckCircle2 } from 'lucide-react';
 import api from '../services/api';
 import { useApp } from '../context/AppContext';
 
 export const SubjectsPage = () => {
+  const navigate = useNavigate();
   const { showNotification } = useApp();
   const [subjects, setSubjects] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -116,7 +118,8 @@ export const SubjectsPage = () => {
         {subjects.map((s) => (
           <div
             key={s.id}
-            className="p-6 rounded-3xl bg-white border border-slate-200/90 shadow-card hover:shadow-card-hover transition-all duration-200 flex flex-col justify-between space-y-4 relative overflow-hidden"
+            onClick={() => navigate(`/subjects/${s.id}`)}
+            className="cursor-pointer p-6 rounded-3xl bg-white border border-slate-200/90 shadow-card hover:shadow-card-hover hover:border-purple-300 transition-all duration-200 flex flex-col justify-between space-y-4 relative overflow-hidden group"
           >
             {/* Subject Color Accent Top Bar */}
             <div
@@ -131,21 +134,29 @@ export const SubjectsPage = () => {
                 </span>
                 <div className="flex items-center gap-1">
                   <button
-                    onClick={() => openEditModal(s)}
-                    className="p-1 rounded text-slate-400 hover:text-purple-600 hover:bg-purple-50"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      openEditModal(s);
+                    }}
+                    title="Edit Subject"
+                    className="p-1 rounded text-slate-400 hover:text-purple-600 hover:bg-purple-50 transition"
                   >
                     <Edit2 className="w-3.5 h-3.5" />
                   </button>
                   <button
-                    onClick={() => handleDelete(s.id, s.name)}
-                    className="p-1 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-50"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleDelete(s.id, s.name);
+                    }}
+                    title="Delete Subject"
+                    className="p-1 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>
                 </div>
               </div>
 
-              <h3 className="text-base font-extrabold text-navy-950 tracking-tight leading-snug">
+              <h3 className="text-base font-extrabold text-navy-950 tracking-tight leading-snug group-hover:text-purple-700 transition">
                 {s.name}
               </h3>
 
@@ -157,15 +168,35 @@ export const SubjectsPage = () => {
               )}
             </div>
 
+            {/* Syllabus Mastery Progress Bar */}
+            <div className="space-y-1.5 pt-1">
+              <div className="flex items-center justify-between text-[11px] font-bold text-slate-600">
+                <span className="flex items-center gap-1">
+                  <BookOpen className="w-3 h-3 text-purple-600" />
+                  <span>Syllabus: {Math.round(s.syllabus_progress_percentage || 0)}%</span>
+                </span>
+                <span className="text-slate-400 font-semibold">
+                  {s.completed_topics || 0}/{s.total_topics || 0} Topics
+                </span>
+              </div>
+              <div className="h-1.5 w-full bg-slate-100 rounded-full overflow-hidden">
+                <div
+                  className="h-full bg-gradient-to-r from-purple-600 to-mint-500 rounded-full transition-all duration-300"
+                  style={{ width: `${s.syllabus_progress_percentage || 0}%` }}
+                />
+              </div>
+            </div>
+
+            {/* Bottom Info Bar */}
             <div className="pt-3 border-t border-slate-100 flex items-center justify-between text-xs font-semibold text-slate-600">
               <div className="flex items-center gap-1.5">
                 <Award className="w-3.5 h-3.5 text-purple-600" />
                 <span>{s.credit_hours} Credits</span>
               </div>
 
-              <div className="flex items-center gap-1.5 text-slate-500">
-                <Layers className="w-3.5 h-3.5" />
-                <span>{s.task_count || 0} Tasks Enrolled</span>
+              <div className="flex items-center gap-1.5 text-purple-700 font-bold group-hover:translate-x-1 transition-transform">
+                <span>View Details</span>
+                <ArrowRight className="w-3.5 h-3.5" />
               </div>
             </div>
           </div>

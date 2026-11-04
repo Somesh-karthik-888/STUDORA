@@ -85,6 +85,56 @@ class SubjectResponse(BaseModel):
     instructor: Optional[str] = None
     created_at: datetime
     task_count: Optional[int] = 0
+    total_units: Optional[int] = 0
+    total_topics: Optional[int] = 0
+    completed_topics: Optional[int] = 0
+    syllabus_progress_percentage: Optional[float] = 0.0
+
+# ----------------- Syllabus Schemas -----------------
+class SyllabusTopicCreate(BaseModel):
+    title: str = Field(..., min_length=2)
+    estimated_hours: Optional[float] = 1.0
+    order_index: Optional[int] = 0
+
+class SyllabusTopicUpdate(BaseModel):
+    title: Optional[str] = None
+    estimated_hours: Optional[float] = None
+    is_completed: Optional[bool] = None
+    order_index: Optional[int] = None
+
+class SyllabusTopicResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    unit_id: int
+    title: str
+    estimated_hours: float
+    is_completed: bool
+    completed_at: Optional[datetime] = None
+    order_index: int
+    created_at: datetime
+
+class SyllabusUnitCreate(BaseModel):
+    unit_number: Optional[int] = 1
+    title: str = Field(..., min_length=2)
+    description: Optional[str] = None
+
+class SyllabusUnitUpdate(BaseModel):
+    unit_number: Optional[int] = None
+    title: Optional[str] = None
+    description: Optional[str] = None
+
+class SyllabusUnitResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    subject_id: int
+    unit_number: int
+    title: str
+    description: Optional[str] = None
+    created_at: datetime
+    topics: List[SyllabusTopicResponse] = []
+    total_topics: Optional[int] = 0
+    completed_topics: Optional[int] = 0
+    progress_percentage: Optional[float] = 0.0
 
 # ----------------- Task Schemas -----------------
 class TaskCreate(BaseModel):
@@ -132,6 +182,25 @@ class TaskResponse(BaseModel):
     status: str
     calculated_priority: float
     created_at: datetime
+
+class SubjectDetailResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    user_id: int
+    name: str
+    code: Optional[str] = None
+    color: str
+    credit_hours: int
+    instructor: Optional[str] = None
+    created_at: datetime
+    task_count: int = 0
+    total_units: int = 0
+    total_topics: int = 0
+    completed_topics: int = 0
+    remaining_topics: int = 0
+    syllabus_progress_percentage: float = 0.0
+    enrolled_tasks: List[TaskResponse] = []
+    syllabus_units: List[SyllabusUnitResponse] = []
 
 # ----------------- Wellbeing Schemas -----------------
 class WellbeingCreate(BaseModel):
