@@ -1,6 +1,7 @@
 # Environments & Dependencies
 node_modules/
 frontend/node_modules/
+.venv/
 venv/
 backend/venv/
 __pycache__/
@@ -9,6 +10,7 @@ __pycache__/
 .pytest_cache/
 
 # Production Builds
+dist/
 frontend/dist/
 frontend/dist-ssr/
 *.local
